@@ -46,6 +46,12 @@ export interface FinanceSummary {
   firstPaymentAt: string | null;
   recentTransactions: Array<{
     date: string;
+    shopId: string;
+    shopName: string;
+    /** Stamps approved per day over the last 30 days, oldest first, across all of the owner's shops. */
+    stampSpark: number[];
+    /** How many shops the owner has (the plan covers them all). */
+    shopCount: number;
     email: string;
     plan: string;
     amountCents: number;

@@ -1,5 +1,6 @@
 import { connectDB } from "@/lib/mongoose";
-import { Payment, Shop, Subscription, User } from "@/models";
+import mongoose from "mongoose";
+import { Payment, Shop, StampRequest, Subscription, User } from "@/models";
 import type { PlanCatalog } from "@/lib/plans";
 import { getPlanCatalog } from "@/lib/plan-catalog";
 import type {
@@ -139,6 +140,39 @@ export async function getMrrSnapshot(): Promise<MrrSnapshot> {
   };
 }
 
+const SPARK_DAYS = 30;
+
+/** Stamps approved per day over the last 30 days (UTC, oldest first), per shop. */
+async function stampSparks(shopIds: string[]): Promise<Map<string, number[]>> {
+  const out = new Map<string, number[]>();
+  if (shopIds.length === 0) return out;
+  const start = new Date();
+  start.setUTCHours(0, 0, 0, 0);
+  start.setUTCDate(start.getUTCDate() - (SPARK_DAYS - 1));
+  const rows = (await StampRequest.aggregate([
+    {
+      $match: {
+        shop: { $in: shopIds.map((id) => new mongoose.Types.ObjectId(id)) },
+        status: "approved",
+        createdAt: { $gte: start },
+      },
+    },
+    {
+      $group: {
+        _id: { shop: "$shop", day: { $dateToString: { date: "$createdAt", format: "%Y-%m-%d" } } },
+        stamps: { $sum: { $ifNull: ["$stampsAwarded", 1] } },
+      },
+    },
+  ])) as { _id: { shop: unknown; day: string }; stamps: number }[];
+  for (const id of shopIds) out.set(id, new Array(SPARK_DAYS).fill(0));
+  for (const r of rows) {
+    const i = Math.round((new Date(`${r._id.day}T00:00:00Z`).getTime() - start.getTime()) / 86_400_000);
+    const series = out.get(String(r._id.shop));
+    if (series && i >= 0 && i < SPARK_DAYS) series[i] += r.stamps;
+  }
+  return out;
+}
+
 export async function getBrewstampFinance(opts?: {
   from?: Date;
   to?: Date;
@@ -169,9 +203,10 @@ export async function getBrewstampFinance(opts?: {
     .sort({ paidAt: -1, createdAt: -1 })
     .lean()) as any[];
 
-  // Owner email per shop, for the recent-transactions list.
+  // Owner email and shop name per shop, for the recent-transactions list.
   const shopIds = [...new Set(payments.map((p) => String(p.shop)))];
-  const shops = (await Shop.find({ _id: { $in: shopIds } }).select("owner").lean()) as any[];
+  const shops = (await Shop.find({ _id: { $in: shopIds } }).select("owner name").lean()) as any[];
+  const shopName = new Map(shops.map((sh) => [String(sh._id), (sh.name as string) ?? ""]));
   const owners = (await User.find({ _id: { $in: shops.map((x) => x.owner) } }).select("email").lean()) as any[];
   const emailById = new Map(owners.map((u) => [String(u._id), u.email as string]));
   const ownerEmail = new Map(shops.map((sh) => [String(sh._id), emailById.get(String(sh.owner)) ?? "?"]));
@@ -201,6 +236,10 @@ export async function getBrewstampFinance(opts?: {
         const provider: "stripe" | "paypal" = p.provider ?? (p.stripeInvoiceId ? "stripe" : "paypal");
         recent.push({
           date: DAY(when),
+          shopId: String(p.shop),
+          shopName: shopName.get(String(p.shop)) ?? "",
+          stampSpark: [],
+          shopCount: 1,
           email: ownerEmail.get(String(p.shop)) ?? "?",
           plan: `Brewstamp ${catalog.bySlug(p.planSlug)?.label ?? "Pro"}`,
           amountCents: p.amountCents,
@@ -212,6 +251,26 @@ export async function getBrewstampFinance(opts?: {
     }
   }
   recent.sort((a, b) => b.date.localeCompare(a.date));
+  const shown = recent.slice(0, 50);
+  // A plan covers every shop its owner has (see plan-limits), and the paying
+  // shop is often not the one doing the stamping, so the sparkline adds up all
+  // of the owner's shops.
+  const ownerOf = new Map(shops.map((sh) => [String(sh._id), String(sh.owner)]));
+  const shownOwners = [...new Set(shown.map((t) => ownerOf.get(t.shopId)).filter(Boolean))] as string[];
+  const owned = (await Shop.find({ owner: { $in: shownOwners } }).select("owner").lean()) as any[];
+  const shopsByOwner = new Map<string, string[]>();
+  for (const sh of owned) {
+    const k = String(sh.owner);
+    shopsByOwner.set(k, [...(shopsByOwner.get(k) ?? []), String(sh._id)]);
+  }
+  const sparks = await stampSparks(owned.map((sh) => String(sh._id)));
+  for (const t of shown) {
+    const ids = shopsByOwner.get(ownerOf.get(t.shopId) ?? "") ?? [t.shopId];
+    const total = new Array(SPARK_DAYS).fill(0);
+    for (const id of ids) (sparks.get(id) ?? []).forEach((v, i) => (total[i] += v));
+    t.stampSpark = total;
+    t.shopCount = ids.length;
+  }
 
   const revenueByMonth: MonthRevenue[] = [...byMonth.entries()]
     .sort((a, b) => a[0].localeCompare(b[0]))
@@ -233,6 +292,6 @@ export async function getBrewstampFinance(opts?: {
     lifetimeRevenue,
     lifetimeInvoiceCount,
     firstPaymentAt: firstPaymentMs ? DAY(new Date(firstPaymentMs)) : null,
-    recentTransactions: recent.slice(0, 50),
+    recentTransactions: shown,
   };
 }

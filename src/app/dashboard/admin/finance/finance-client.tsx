@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   ResponsiveContainer,
   BarChart,
@@ -37,6 +38,7 @@ import {
   type FinanceSummary,
 } from "@/lib/finance-math";
 import { PageHeader } from "@/components/page-header";
+import { Sparkline } from "@/components/sparkline";
 
 // ---- formatting helpers ----
 const SYM: Record<string, string> = { usd: "US$", aud: "A$", nzd: "NZ$", gbp: "£", eur: "€" };
@@ -370,7 +372,8 @@ export default function FinanceClient() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Date</TableHead>
-                  <TableHead>Customer</TableHead>
+                  <TableHead>Shop</TableHead>
+                  <TableHead>Stamps (30d)</TableHead>
                   <TableHead>Plan</TableHead>
                   <TableHead>Provider</TableHead>
                   <TableHead className="text-right">Amount</TableHead>
@@ -380,7 +383,29 @@ export default function FinanceClient() {
                 {data.recentTransactions.map((t, i) => (
                   <TableRow key={i}>
                     <TableCell className="whitespace-nowrap">{t.date}</TableCell>
-                    <TableCell className="max-w-[240px] truncate">{t.email}</TableCell>
+                    <TableCell className="max-w-[260px]">
+                      <Link
+                        href={`/dashboard/admin/shops/${t.shopId}`}
+                        className="block truncate font-medium hover:underline"
+                      >
+                        {t.shopName || "Unnamed shop"}
+                      </Link>
+                      <div className="truncate text-xs text-muted-foreground">
+                        {t.email}
+                        {t.shopCount > 1 && ` · ${t.shopCount} shops`}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <div
+                        className="flex items-center gap-2"
+                        title={`${t.stampSpark.reduce((a, b) => a + b, 0)} stamps in the last 30 days${t.shopCount > 1 ? ` across ${t.shopCount} shops` : ""}`}
+                      >
+                        <Sparkline data={t.stampSpark} color="#3b82f6" width={72} height={24} />
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          {t.stampSpark.reduce((a, b) => a + b, 0)}
+                        </span>
+                      </div>
+                    </TableCell>
                     <TableCell>{t.plan}</TableCell>
                     <TableCell>
                       <span
