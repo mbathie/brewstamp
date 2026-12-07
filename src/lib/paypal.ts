@@ -125,8 +125,18 @@ export interface PayPalOrder {
       expiry?: string;
       attributes?: { vault?: { id?: string; status?: string; customer?: { id?: string } } };
     };
+    // A PayPal account (the redirect checkout), as opposed to a card.
+    paypal?: {
+      email_address?: string;
+      account_id?: string;
+      attributes?: { vault?: { id?: string; status?: string; customer?: { id?: string } } };
+    };
   };
 }
+
+// What a saved payment method is: a card (Card Fields) or a PayPal account
+// (the redirect checkout). Decides which payment_source a renewal charges.
+export type VaultSource = "card" | "paypal";
 
 export const money = (cents: number, currency = "USD") => ({
   currency_code: currency.toUpperCase(),
@@ -202,6 +212,48 @@ export async function createCardOrder(opts: {
   });
 }
 
+// ── PayPal account checkout (redirect) ─────────────────────────────────
+// The owner is sent to PayPal's own page, signs in to their PayPal account
+// and approves there; no payment details pass through us. `vault` asks PayPal
+// to keep the approval on file so renewals can be charged the same way as a
+// saved card (chargeVault with source "paypal"). PayPal sends the owner back
+// to returnUrl with ?token=<order id>, or to cancelUrl if they back out.
+export async function createWalletOrder(opts: {
+  amountCents: number;
+  currency: string;
+  description: string;
+  customId: string;
+  returnUrl: string;
+  cancelUrl: string;
+}): Promise<{ id: string; approveUrl: string }> {
+  const order = await api<{ id: string; links?: Array<{ rel: string; href: string }> }>("POST", "/v2/checkout/orders", {
+    intent: "CAPTURE",
+    purchase_units: [
+      {
+        amount: money(opts.amountCents, opts.currency),
+        description: opts.description.slice(0, 127),
+        custom_id: opts.customId.slice(0, 127),
+      },
+    ],
+    payment_source: {
+      paypal: {
+        experience_context: {
+          brand_name: "Brewstamp",
+          user_action: "PAY_NOW",
+          shipping_preference: "NO_SHIPPING",
+          payment_method_preference: "IMMEDIATE_PAYMENT_REQUIRED",
+          return_url: opts.returnUrl,
+          cancel_url: opts.cancelUrl,
+        },
+        attributes: { vault: { store_in_vault: "ON_SUCCESS", usage_type: "MERCHANT" } },
+      },
+    },
+  });
+  const approveUrl = order.links?.find((l) => l.rel === "payer-action" || l.rel === "approve")?.href;
+  if (!approveUrl) throw new PayPalError("PayPal did not return a checkout link", 502, order);
+  return { id: order.id, approveUrl };
+}
+
 export async function captureOrder(orderId: string): Promise<PayPalOrder> {
   return api("POST", `/v2/checkout/orders/${orderId}/capture`, {});
 }
@@ -261,7 +313,8 @@ export async function voidAuthorization(authorizationId: string): Promise<void> 
 // Authorize + vault + void, returning the vault details. Throws if the card
 // was declined or didn't vault.
 type VaultInfo = { id?: string; status?: string; customer?: { id?: string } } | undefined;
-const vaultOf = (order: PayPalOrder): VaultInfo => (order as any).payment_source?.card?.attributes?.vault;
+export const vaultOf = (order: PayPalOrder): VaultInfo =>
+  order.payment_source?.card?.attributes?.vault ?? order.payment_source?.paypal?.attributes?.vault;
 
 /**
  * PayPal can finish saving ("vaulting") a card a moment after it answers the
@@ -334,6 +387,8 @@ export async function chargeVault(opts: {
   description: string;
   customId: string;
   requestId: string;
+  /** Default "card". "paypal" when the saved method is a PayPal account. */
+  source?: VaultSource;
 }): Promise<PayPalOrder> {
   const order = await api<PayPalOrder>(
     "POST",
@@ -348,7 +403,7 @@ export async function chargeVault(opts: {
         },
       ],
       payment_source: {
-        card: {
+        [opts.source === "paypal" ? "paypal" : "card"]: {
           vault_id: opts.vaultId,
           stored_credential: {
             payment_initiator: "MERCHANT",

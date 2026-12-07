@@ -31,6 +31,12 @@ const subscriptionSchema = new mongoose.Schema(
     // it, so a replacement card can be attached to the same customer.
     paypalVaultId: { type: String },
     paypalCustomerId: { type: String },
+    // What the vault id is: a card (Card Fields; also the meaning when unset)
+    // or a PayPal account approved on PayPal's own page. Renewals charge the
+    // matching payment_source.
+    paypalSource: { type: String, enum: ["card", "paypal"] },
+    // Display-only: the PayPal account's email, when paypalSource is "paypal".
+    paypalPayerEmail: { type: String },
     // Display-only card summary from the last vaulting.
     card: {
       brand: { type: String },

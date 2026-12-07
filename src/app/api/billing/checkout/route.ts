@@ -80,7 +80,16 @@ export async function POST(req: Request) {
     // {CHECKOUT_SESSION_ID} is filled in by Stripe; the billing page confirms
     // the session on return (/api/billing/checkout/confirm).
     success_url: `${appUrl}/dashboard/billing?success=1&session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${appUrl}/dashboard/billing`,
+    // ?cancelled=1 tells the billing page the owner used Stripe's back link,
+    // so it can log the bounce (/api/billing/checkout/abandoned).
+    cancel_url: `${appUrl}/dashboard/billing?cancelled=1`,
+    // Reassurance under the pay button; the page otherwise shows only a price
+    // and a card form.
+    custom_text: {
+      submit: {
+        message: "Cancel anytime from your billing page. Unlimited stamps start straight away.",
+      },
+    },
     metadata: { shopId: shop._id.toString(), plan: plan.slug, interval },
     // Brewstamp look on Stripe's hosted page: the dashboard's dark stone
     // background, amber buttons and the wordmark logo (white text, so it needs

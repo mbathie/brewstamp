@@ -67,6 +67,30 @@ import {
 } from "@/components/ui/dialog";
 import { PageHeader } from "@/components/page-header";
 
+// Why an "Upgrade with PayPal" attempt came back without a plan
+// (/api/billing/paypal/wallet/return?paypal_error=…).
+const PAYPAL_ERRORS: Record<string, string> = {
+  declined: "PayPal couldn't take the payment. Nothing was charged. Try again, or pay by card.",
+  not_approved: "The PayPal payment wasn't approved, so nothing was charged.",
+  pending: "PayPal is still processing that payment. We'll be in touch once it clears; please don't pay again.",
+  invalid: "We couldn't match that PayPal payment to your shop. Nothing was charged.",
+  error: "Something went wrong finishing the PayPal payment. If you were charged, contact us and we'll sort it out.",
+};
+
+// sessionStorage marker set just before the redirect to Stripe Checkout or PayPal.
+const PENDING_CHECKOUT_KEY = "brewstamp:checkout-pending";
+
+// Answers to "what stopped you?" after a checkout that wasn't finished. Keep
+// the keys in step with /api/billing/checkout/abandoned.
+const ABANDON_REASONS = [
+  { key: "just_looking", label: "Just having a look" },
+  { key: "not_ready", label: "Want to try it more first" },
+  { key: "price", label: "Price" },
+  { key: "currency", label: "Wanted my own currency" },
+  { key: "payment_method", label: "My payment method wasn't there" },
+  { key: "other", label: "Something else" },
+] as const;
+
 // With the currency spelled out — a migrated subscriber may be on A$ or US$.
 function moneyWithCode(cents: number, currency: string): string {
   const sym = currency === "aud" ? "A$" : currency === "usd" ? "US$" : currency.toUpperCase() + " ";
@@ -105,6 +129,8 @@ interface BillingData {
   provider: "stripe" | "paypal";
   paypalClientId: string | null;
   paypalEnv: "sandbox" | "live";
+  /** Offer "Upgrade with PayPal" (redirect to PayPal's own page). */
+  paypalWallet: boolean;
   subscription: {
     provider: "stripe" | "paypal";
     status: string;
@@ -115,6 +141,8 @@ interface BillingData {
     cancelAtPeriodEnd: boolean;
     isSeed: boolean;
     card: { brand?: string; last4?: string; expiry?: string } | null;
+    /** The PayPal account's email when the plan is paid from a PayPal account, not a card. */
+    paypalAccount: string | null;
     pendingPlanSlug: string | null;
     pendingInterval: BillingInterval | null;
     failedAttempts: number;
@@ -158,6 +186,11 @@ export default function BillingPage() {
   // null = the default for the shop: plans while on Free, history once paying
   // (the plan grid is then one click away under "Change plan").
   const [tabChoice, setTab] = useState<"plans" | "history" | null>(null);
+  // Set when the owner comes back from Stripe Checkout without paying.
+  const [abandoned, setAbandoned] = useState<{ plan: string; interval: string; provider: string } | null>(null);
+  // null = not answered, "other" = typing a note, "sent" = answered.
+  const [abandonReason, setAbandonReason] = useState<"other" | "sent" | null>(null);
+  const [abandonNote, setAbandonNote] = useState("");
 
   const router = useRouter();
   function reload() {
@@ -174,6 +207,9 @@ export default function BillingPage() {
   // not whenever the webhook lands, then drop the params.
   useEffect(() => {
     if (searchParams.get("success") !== "1") return;
+    try {
+      sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+    } catch {}
     const sessionId = searchParams.get("session_id");
     (async () => {
       if (sessionId) {
@@ -189,6 +225,68 @@ export default function BillingPage() {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
+
+  // Back from Stripe Checkout without paying, by Stripe's back link
+  // (?cancelled=1) or the browser's back button (which can restore this page
+  // from the back/forward cache, hence the pageshow listener). Log how long
+  // they were away and ask what stopped them.
+  useEffect(() => {
+    function check() {
+      if (searchParams.get("success") === "1") return;
+      // Back from PayPal with a payment that didn't go through: say why.
+      const ppError = searchParams.get("paypal_error");
+      if (ppError) {
+        toast.error(PAYPAL_ERRORS[ppError] ?? PAYPAL_ERRORS.error);
+        try {
+          sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+        } catch {}
+        router.replace("/dashboard/billing", { scroll: false });
+        return;
+      }
+      let pending: { plan?: string; interval?: string; provider?: string; t?: number } | null = null;
+      try {
+        const raw = sessionStorage.getItem(PENDING_CHECKOUT_KEY);
+        if (raw) pending = JSON.parse(raw);
+        sessionStorage.removeItem(PENDING_CHECKOUT_KEY);
+      } catch {}
+      const viaLink = searchParams.get("cancelled") === "1";
+      if (viaLink) router.replace("/dashboard/billing", { scroll: false });
+      if (!pending?.plan) return;
+      const left = {
+        plan: pending.plan,
+        interval: pending.interval === "year" ? "year" : "month",
+        provider: pending.provider === "paypal" ? "paypal" : "stripe",
+      };
+      setAbandoned(left);
+      setAbandonReason(null);
+      fetch("/api/billing/checkout/abandoned", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...left,
+          seconds: pending.t ? (Date.now() - pending.t) / 1000 : null,
+          via: viaLink ? "link" : "back",
+        }),
+      }).catch(() => null);
+    }
+    check();
+    const onShow = (e: PageTransitionEvent) => {
+      if (e.persisted) check();
+    };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function sendAbandonReason(reason: string, note?: string) {
+    if (!abandoned) return;
+    setAbandonReason("sent");
+    fetch("/api/billing/checkout/abandoned", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...abandoned, reason, note }),
+    }).catch(() => null);
+  }
 
   const hitShopLimit = searchParams.get("limit") === "1";
 
@@ -224,7 +322,7 @@ export default function BillingPage() {
   const isSeed = data?.subscription?.isSeed ?? false;
   const sub = data?.subscription ?? null;
   const isPaypalSub = currentSlug !== "free" && sub?.provider === "paypal";
-  const paypalWithoutCard = isPaypalSub && !sub?.card?.last4;
+  const paypalWithoutCard = isPaypalSub && !sub?.card?.last4 && !sub?.paypalAccount;
 
   // Deep link from the dashboard banner ("Update card"): open the card panel
   // once the subscription has loaded, then drop the param so a refresh
@@ -295,6 +393,11 @@ export default function BillingPage() {
       }
 
       if (result.url) {
+        // Remember the trip to Stripe so a return without paying can be told
+        // apart from an ordinary visit (see the abandoned-checkout effect).
+        try {
+          sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify({ plan: target, interval, t: Date.now() }));
+        } catch {}
         window.location.href = result.url;
         return;
       }
@@ -320,6 +423,32 @@ export default function BillingPage() {
 
       // Refresh local state.
       reload();
+    } catch {
+      toast.error("Something went wrong");
+    } finally {
+      setSwitchingTo(null);
+    }
+  }
+
+  // "Upgrade with PayPal": the owner approves on PayPal's own page and comes
+  // back through /api/billing/paypal/wallet/return, which activates the plan.
+  async function handlePaypal(target: PlanSlug) {
+    setSwitchingTo(`paypal:${target}`);
+    try {
+      const res = await fetch("/api/billing/paypal/wallet/order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan: target, interval }),
+      });
+      const result = await res.json();
+      if (!res.ok || !result.url) {
+        toast.error(result.error || "Could not start PayPal checkout");
+        return;
+      }
+      try {
+        sessionStorage.setItem(PENDING_CHECKOUT_KEY, JSON.stringify({ plan: target, interval, provider: "paypal", t: Date.now() }));
+      } catch {}
+      window.location.href = result.url;
     } catch {
       toast.error("Something went wrong");
     } finally {
@@ -409,7 +538,7 @@ export default function BillingPage() {
               : "Your subscription, payment method and history. Change plan anytime — unused time is credited."
           }
         />
-        {isPaypalSub && !sub?.card && sub?.status !== "canceled" && (
+        {isPaypalSub && !sub?.card && !sub?.paypalAccount && sub?.status !== "canceled" && (
           <div className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/15 p-3 text-sm text-amber-200">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
             <span>
@@ -436,6 +565,60 @@ export default function BillingPage() {
               {sub.pendingInterval === "year" ? " (annual)" : " (monthly)"} on {fmtDate(sub.currentPeriodEnd)}.
               You keep your current plan until then.
             </span>
+          </div>
+        )}
+        {abandoned && !paying && (
+          <div className="mt-3 rounded-lg border bg-muted/40 p-3 text-sm">
+            <div className="flex items-start justify-between gap-3">
+              <span className="font-medium">
+                {abandonReason === "sent"
+                  ? "Thanks, that helps."
+                  : `You didn't finish upgrading to ${catalog.bySlug(abandoned.plan as PlanSlug)?.label ?? "a paid plan"}. What stopped you?`}
+              </span>
+              <button
+                type="button"
+                onClick={() => setAbandoned(null)}
+                className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
+              >
+                Dismiss
+              </button>
+            </div>
+            {abandonReason === null && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {ABANDON_REASONS.map((r) => (
+                  <Button
+                    key={r.key}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => (r.key === "other" ? setAbandonReason("other") : sendAbandonReason(r.key))}
+                  >
+                    {r.label}
+                  </Button>
+                ))}
+              </div>
+            )}
+            {abandonReason === "other" && (
+              <form
+                className="mt-2 flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  sendAbandonReason("other", abandonNote);
+                }}
+              >
+                <input
+                  autoFocus
+                  value={abandonNote}
+                  onChange={(e) => setAbandonNote(e.target.value)}
+                  maxLength={300}
+                  placeholder="Tell us in a few words"
+                  className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+                <Button type="submit" size="sm" disabled={!abandonNote.trim()}>
+                  Send
+                </Button>
+              </form>
+            )}
           </div>
         )}
         {hitShopLimit && (
@@ -516,22 +699,26 @@ export default function BillingPage() {
               <CardTitle className="flex items-center gap-2 text-xl">
                 <CreditCard className="size-5 text-muted-foreground" />
                 {isPaypalSub
-                  ? sub.card?.last4
-                    ? `${sub.card.brand ? sub.card.brand[0] + sub.card.brand.slice(1).toLowerCase() : "Card"} •••• ${sub.card.last4}`
-                    : "No card saved"
+                  ? sub.paypalAccount
+                    ? "PayPal"
+                    : sub.card?.last4
+                      ? `${sub.card.brand ? sub.card.brand[0] + sub.card.brand.slice(1).toLowerCase() : "Card"} •••• ${sub.card.last4}`
+                      : "No card saved"
                   : "Card on file"}
               </CardTitle>
             </CardHeader>
             <CardContent className="flex flex-1 flex-col gap-1.5">
               <p className="text-sm text-muted-foreground">
                 {isPaypalSub
-                  ? sub.card?.expiry
+                  ? sub.paypalAccount
+                    ? `${sub.paypalAccount} · charged automatically each period.`
+                    : sub.card?.expiry
                     ? `Expires ${sub.card.expiry.replace("-", "/")} · charged automatically each period.`
                     : "Charged automatically each period."
                   : "Managed securely by Stripe — update your card, view invoices or cancel in the portal."}
               </p>
               <CardActions>
-                {isPaypalSub ? (
+                {isPaypalSub && sub.paypalAccount ? null : isPaypalSub ? (
                   <Button size="sm" variant={sub.card?.last4 ? "outline" : "default"} className={`cursor-pointer ${sub.card?.last4 ? "" : "bg-amber-700 text-white hover:bg-amber-800"}`} onClick={() => setUpdatingCard(true)}>
                     {sub.card?.last4 ? "Update card" : "Add a card"}
                   </Button>
@@ -799,6 +986,27 @@ export default function BillingPage() {
                   ) : null}
                   {ctaLabel}
                 </Button>
+                {/* Free → paid only: the same plan, paid from a PayPal account
+                    on PayPal's own page instead of by card through Stripe. */}
+                {data.paypalWallet && currentSlug === "free" && isPaid && !custom && (
+                  <button
+                    type="button"
+                    disabled={isSeed || !!switchingTo}
+                    onClick={() => handlePaypal(plan.slug)}
+                    aria-label={`Upgrade to ${plan.label} with PayPal`}
+                    className="-mt-2 flex h-8 w-full cursor-pointer items-center justify-center gap-1.5 rounded-md bg-[#ffc439] text-xs font-medium text-[#111827] transition-colors hover:bg-[#f2ba36] disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {switchingTo === `paypal:${plan.slug}` ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <>
+                        Upgrade with
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src="/paypal-logo.svg" alt="PayPal" className="h-4 w-auto" />
+                      </>
+                    )}
+                  </button>
+                )}
               </CardContent>
             </Card>
           );

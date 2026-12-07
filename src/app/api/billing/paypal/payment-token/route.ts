@@ -27,6 +27,9 @@ export async function POST(req: Request) {
     sub.paypalVaultId = vaultId;
     if (customerId) sub.paypalCustomerId = customerId;
     sub.card = card;
+    // A card now replaces whatever was saved, including a PayPal account.
+    sub.paypalSource = "card";
+    sub.paypalPayerEmail = undefined;
     if (sub.status === "past_due") sub.nextAttemptAt = new Date();
     await sub.save();
     if (old && old !== vaultId) {

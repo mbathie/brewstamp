@@ -15,7 +15,9 @@ import {
   cardSummaryOf,
   chargeVault,
   PayPalError,
+  vaultOf,
   type PayPalOrder,
+  type VaultSource,
 } from "./paypal";
 import {
   sendPaymentFailedEmail,
@@ -115,7 +117,10 @@ export async function activateFromCapture(opts: {
   if (!capture || capture.status !== "COMPLETED") {
     throw new Error(`Capture not completed (order ${order.id}: ${capture?.status ?? order.status})`);
   }
-  const vault = order.payment_source?.card?.attributes?.vault;
+  // A PayPal account (redirect checkout) or a card (Card Fields).
+  const wallet = !!order.payment_source?.paypal;
+  const source: VaultSource = wallet ? "paypal" : "card";
+  const vault = vaultOf(order);
   if (!vault?.id) {
     // Money moved but the card didn't vault (seen when an account lacks
     // vault permissions). Never fail a paid signup: activate the period they
@@ -140,7 +145,9 @@ export async function activateFromCapture(opts: {
       provider: "paypal",
       paypalVaultId: vault?.id ?? null,
       paypalCustomerId: vault?.customer?.id ?? null,
-      card,
+      paypalSource: source,
+      paypalPayerEmail: wallet ? order.payment_source?.paypal?.email_address ?? null : null,
+      card: wallet ? {} : card,
       planSlug: slug,
       interval,
       priceCents: opts.amountCents,
@@ -255,6 +262,7 @@ export async function switchPaypalPlan(
       description: describe(catalog, tgt.slug, tgt.interval, shopName),
       customId: `${sub.shop}:${tgt.slug}:${tgt.interval}:upgrade`,
       requestId: `upgrade-${sub._id}-${now.getTime()}`,
+      source: sub.paypalSource === "paypal" ? "paypal" : "card",
     });
     const cap = captureOf(order);
     if (!cap || cap.status !== "COMPLETED") {
@@ -388,6 +396,7 @@ export async function runPaypalRenewals(now = new Date()): Promise<RenewalRunSum
             description: describe(catalog, slug, interval, shopName),
             customId: `${sub.shop}:${slug}:${interval}:renewal`,
             requestId: `renewal-${sub._id}-${periodStart.getTime()}-${attempt}`,
+            source: sub.paypalSource === "paypal" ? "paypal" : "card",
           });
           const cap = captureOf(order);
           if (!cap || cap.status !== "COMPLETED") failure = cap?.status || order.status || "NOT_COMPLETED";

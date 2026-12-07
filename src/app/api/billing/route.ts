@@ -128,6 +128,9 @@ export async function GET(req: Request) {
     provider,
     paypalClientId,
     paypalEnv: process.env.PAYPAL_ENV === "live" ? "live" : "sandbox",
+    // Whether to offer "Upgrade with PayPal" (redirect to PayPal's own page).
+    // Off unless PAYPAL_WALLET=on (see paypalWalletEnabled).
+    paypalWallet: process.env.PAYPAL_WALLET === "on" && !!process.env.PAYPAL_CLIENT_ID && !!process.env.PAYPAL_CLIENT_SECRET,
     subscription: subscription
       ? {
           provider: subscription.provider || "stripe",
@@ -140,6 +143,11 @@ export async function GET(req: Request) {
           isSeed,
           // PayPal-only detail for the manage card.
           card: subscription.card?.last4 ? subscription.card : null,
+          // Set when the saved method is a PayPal account, not a card.
+          paypalAccount:
+            subscription.paypalSource === "paypal" && subscription.paypalVaultId
+              ? subscription.paypalPayerEmail || "PayPal account"
+              : null,
           pendingPlanSlug: subscription.pendingPlanSlug || null,
           pendingInterval: subscription.pendingInterval || null,
           failedAttempts: subscription.failedAttempts || 0,
