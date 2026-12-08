@@ -5,6 +5,8 @@
 # cannot touch work in progress. Scheduled by ~/Library/LaunchAgents/app.brewstamp.seo-daily.plist.
 # Run by hand to test: ~/Dev/brewstamp-seo/scripts/seo-daily.sh   (SEO_FORCE=1 to run again on the same day)
 #
+# Each run is recorded in ~/Downloads/brewstamp-seo-history.html (scripts/seo-history.mjs).
+#
 # The agent may only edit and commit locally. This script does the publishing: it checks every changed file
 # against an allow-list, pushes seo/auto and keeps one open pull request to main. Nothing goes live until
 # that pull request is merged by a person.
@@ -18,7 +20,9 @@ RUNLOG="seo/reports/$TODAY.run.log"
 PRBODY="seo/reports/$TODAY.pr.md"
 SKIPPED="seo/reports/skipped.log"
 mkdir -p seo/reports
-skip() { echo "$TODAY $(date +%H:%M): $1" >> "$SKIPPED"; exit 0; }
+# Every outcome is recorded in the history page: seo/reports/history.html, copied to ~/Downloads.
+record() { node scripts/seo-history.mjs --site brewstamp.app --status "$1" --note "$2" --pr "${3:-}" --report "$REPORT" >> "$RUNLOG" 2>&1 || true; }
+skip() { echo "$TODAY $(date +%H:%M): $1" >> "$SKIPPED"; record skipped "$1"; exit 0; }
 
 # Once per day: launchd fires this at several times in case the Mac was off; later firings stop here.
 DONE="seo/reports/.done-$TODAY"
@@ -58,7 +62,11 @@ git restore -q . 2>/dev/null || true
 git clean -qfd -- src 2>/dev/null || true
 
 [ "$(git rev-parse --abbrev-ref HEAD)" = "$BRANCH" ] || skip "agent left the branch; nothing published"
-[ "$(git rev-parse HEAD)" = "$START" ] && exit 0   # no-change day
+if [ "$(git rev-parse HEAD)" = "$START" ]; then   # no-change day
+  WHY=$(grep "^$TODAY" seo/reports/no-change.log 2>/dev/null | tail -1 | sed "s/^$TODAY[: ]*//")
+  record none "${WHY:-No change.}"
+  exit 0
+fi
 
 # Publish only if every changed file is one the playbook allows.
 ALLOWED='^(seo/LOG\.md|src/lib/llms\.ts|src/app/blog/[a-z0-9-]+/page\.tsx|src/app/alternatives/[a-z0-9-]+/page\.tsx|src/app/(features|how-it-works|faq|cafe-loyalty-app|partners)/page\.tsx)$'
@@ -77,3 +85,4 @@ if [ "$OPEN" = "0" ]; then
 else
   gh pr comment "$BRANCH" --body-file "$PRBODY" >> "$RUNLOG" 2>&1
 fi
+record change "$(git log --format=%s origin/main..HEAD | tr '\n' ' ')" "$(gh pr view "$BRANCH" --json url --jq .url 2>/dev/null || true)"
