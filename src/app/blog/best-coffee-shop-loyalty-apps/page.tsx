@@ -29,7 +29,7 @@ const OG_IMAGE =
 export const metadata: Metadata = {
   title: TITLE,
   description:
-    "Choosing a coffee shop loyalty app? We compare Brewstamp, Square Loyalty, Stamp Me, Loopy Loyalty, Loyverse, PunchPass and Smile.io on price and app downloads.",
+    "The best loyalty program for a coffee shop depends on your POS and whether customers will download an app. 7 cafe loyalty apps compared on price and lock-in.",
   alternates: {
     canonical: "/blog/best-coffee-shop-loyalty-apps",
   },
