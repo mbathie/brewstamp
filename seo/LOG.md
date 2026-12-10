@@ -26,7 +26,53 @@ Ideas the job is not allowed to act on by itself (new pages, prices, facts it do
 - 2026-12-08: the comparison pages and several posts have Brewstamp prices typed into titles, descriptions and
   body text (updated by hand on 2026-11-18). This job may not write prices, so it cannot rewrite those
   descriptions. `/alternatives/square-loyalty` (316 impressions, 0 clicks, position 13.6) is the one that
-  most needs a better snippet; its description contains a price.
+  most needs a better snippet; its description contains a price. (2026-12-11: its three meta descriptions were
+  rewritten without the price; the JSON-LD `description` on that page and the other five comparison pages
+  still carry hand-typed "$9/mo" text. Consider generating those from the plan catalogue like the offers are.)
+
+## 2026-12-11: description on the Square Loyalty comparison page
+
+**Data (2026-11-11 to 2026-12-08).** `/alternatives/square-loyalty` had 339 impressions, 0 clicks, position 13.3.
+The two earlier runs saw the same (316 and 326 impressions, 0 clicks, position 13.6 to 13.7), so that is three
+overlapping 28-day windows with no click at a position that normally gives about one click per hundred
+impressions. The report does not list which queries it ranks for (none reach the top-60 query table); a page at
+position 13 for Square-related queries is being seen mostly by people who already run Square, and the old
+description opened with "Brewstamp is a free Square Loyalty alternative — no Square POS lock-in ..." and ended
+with a hand-typed "$9/mo flat after".
+
+**Change.** Meta description, Open Graph and Twitter descriptions only. New description: "Not on Square POS?
+Brewstamp is a digital stamp card that works alongside any POS: customers scan a QR code, no app. Free for your
+first {N} stamps." (the stamp count stays generated from `FREE_STAMPS`). The hand-typed price is gone from all
+three descriptions, so this job could rewrite them without writing a price. Title, JSON-LD and page body
+unchanged; the JSON-LD `description` still carries the old wording and price (left alone, see below). Last
+change to this file before today was the 2026-11-18 price update (23 days ago).
+
+**Expect.** A handful of clicks from people who are not on Square and see a snippet that says what the product
+is (digital stamp card, QR code, no app) rather than a price. If the impressions are from Square merchants
+looking for Square's own product, no description will convert them and the result will stay at zero.
+
+**Review.** From 2027-01-08 (28 days after merge): clicks and CTR on `/alternatives/square-loyalty`. Leave its
+title and descriptions alone until then. If still zero clicks with position held, the queries are the wrong
+intent and the next move is to change the title (it currently leads with "Square Loyalty Alternative"), not the
+description again.
+
+**Not acted on.**
+- `/blog/coffee-shop-loyalty-cards` (5,481 impressions, 0.2% CTR) was edited on 2026-11-25 (16 days ago); its
+  sections and snippet stay off limits until 2026-12-16 and 2026-12-23 respectively. When it opens up: the UK
+  phrasings "coffee shop loyalty scheme" (130 impressions, position 25.1) and "coffee shop loyalty programme"
+  (42, 19.0) land on it and the page never uses either word; one FAQ entry using "loyalty scheme" is the
+  obvious small change. The punch-card-cost question (54 impressions, position 3.1) still needs a price.
+- "cafe loyalty app" fell from position 12.9 to 24.2 while impressions doubled (289 to 585). The home page ranks
+  9.7 for it and `/cafe-loyalty-app` 52.3; the 2026-11-25 link change was meant to consolidate on the home
+  page, so this is being watched, not acted on. Judge it from 2026-12-23.
+- "coffee stamp card app" is new (219 impressions, position 32.6) and spread across seven pages, the home page
+  best at 11.3. Nothing this job may edit ranks well for it.
+- Index status: `/faq` moved from "URL is unknown to Google" to "Discovered - currently not indexed" (still
+  never crawled). `/blog/multi-location-cafe-loyalty-program` and `/blog/why-paper-loyalty-cards-dont-work`
+  unchanged; all three already under "Suggested for Mark". `/contact` is "URL is unknown to Google" but it is a
+  form, not a search target.
+- `src/lib/llms.ts` page lists checked against the sitemap: all guides and the six comparison pages present;
+  wording still matches the pages.
 
 ## 2026-12-08: description on the best-apps comparison post
 

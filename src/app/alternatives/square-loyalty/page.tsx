@@ -26,14 +26,14 @@ export const revalidate = 300;
 export const metadata: Metadata = {
   title: "Square Loyalty Alternative — Free Digital Stamp Card",
   description:
-    `Brewstamp is a free Square Loyalty alternative — no Square POS lock-in, transparent free tier (${FREE_STAMPS} stamps), and $9/mo flat after.`,
+    `Not on Square POS? Brewstamp is a digital stamp card that works alongside any POS: customers scan a QR code, no app. Free for your first ${FREE_STAMPS} stamps.`,
   alternates: { canonical: "/alternatives/square-loyalty" },
   openGraph: {
     type: "website",
     url: "/alternatives/square-loyalty",
     title: "Square Loyalty Alternative — Brewstamp",
     description:
-      `A Square Loyalty alternative for cafes that aren't locked into Square POS. Free up to ${FREE_STAMPS} stamps, $9/mo flat after.`,
+      `A Square Loyalty alternative that works alongside any POS. Customers scan a QR code, no app. Free for your first ${FREE_STAMPS} stamps.`,
     images: [
       {
         url: "https://images.pexels.com/photos/2074130/pexels-photo-2074130.jpeg?auto=compress&cs=tinysrgb&w=1200&h=630&fit=crop",
@@ -47,7 +47,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Square Loyalty Alternative — Brewstamp",
     description:
-      `A Square Loyalty alternative without POS lock-in. Free up to ${FREE_STAMPS} stamps, $9/mo flat.`,
+      `A Square Loyalty alternative that works alongside any POS. Customers scan a QR code, no app. Free for your first ${FREE_STAMPS} stamps.`,
     images: [
       "https://images.pexels.com/photos/2074130/pexels-photo-2074130.jpeg?auto=compress&cs=tinysrgb&w=1200&h=630&fit=crop",
     ],
