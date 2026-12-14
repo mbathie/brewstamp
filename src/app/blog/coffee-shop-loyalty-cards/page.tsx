@@ -112,6 +112,10 @@ const FAQS: { q: string; a: string }[] = [
     q: "How do I promote my coffee shop loyalty card?",
     a: "Keep it in-store and let the counter do the work: a QR poster at the till, a line on the receipt, and a one-sentence barista script (&quot;scan that and your 8th coffee&apos;s free&quot;). That&apos;s enough for most cafes — the moment someone&apos;s already paying for a coffee is the highest-converting time to sign them up. Add a table-tent or a mention on your socials if you want a bigger push.",
   },
+  {
+    q: "Is a coffee shop loyalty scheme the same as a loyalty program?",
+    a: "Yes. &quot;Loyalty scheme&quot; and &quot;loyalty programme&quot; are the British terms for what this page calls a coffee shop loyalty program: the customer collects a stamp per coffee and gets a free one after a set number. Everything above — stamp thresholds, the reward, paper vs digital — applies whichever word you use.",
+  },
 ];
 
 // Strip inline HTML + decode the handful of entities we use, so the FAQPage
