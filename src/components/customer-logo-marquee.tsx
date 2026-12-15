@@ -32,6 +32,7 @@ const ROW_A: CustomerLogo[] = [
   { name: "Little Yokozuna +cafe", place: "Guam", country: "US", logo: "/customers/little-yokozuna.webp" },
   { name: "Hearthside", place: "Potts Point, Sydney", country: "AU", logo: "/customers/hearthside.webp" },
   { name: "CRAVO", place: "Lilydale, Melbourne", country: "AU", logo: "/customers/cravo.webp" },
+  { name: "White Whale x Hilton Cairns", place: "Cairns, Queensland", country: "AU", logo: "/customers/white-whale-hilton-cairns.webp" },
 ];
 
 const ROW_B: CustomerLogo[] = [
@@ -47,6 +48,7 @@ const ROW_B: CustomerLogo[] = [
   { name: "Brown Sugar Bakery", place: "Forresters Beach, NSW", country: "AU", logo: "/customers/brown-sugar-bakery.png", padded: true },
   { name: "The Cheesecake Bar", place: "Bali, Indonesia", country: "ID", logo: "/customers/the-cheesecake-bar.webp" },
   { name: "Munay cafetería", logo: "/customers/munay-cafeteria.webp" },
+  { name: "Sonder Coffee Co.", place: "Michigan, USA", country: "US", logo: "/customers/sonder-coffee-co.webp" },
 ];
 
 export const CUSTOMER_COUNTRIES = new Set([...ROW_A, ...ROW_B].map((c) => c.country).filter(Boolean)).size;
